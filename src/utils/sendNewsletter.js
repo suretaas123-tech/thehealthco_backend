@@ -15,12 +15,12 @@ async function sendNewsletter(subject, htmlContent) {
           
             subject: `📰 ${subject}`,
           
-            previewText: "Read the latest article from TheInfotech",
+            previewText: "Read the latest article from TheHealthco",
           
             htmlContent: htmlContent,
           
             sender: {
-              name: "TheInfotech",
+              name: "TheHealthco",
               email: process.env.BREVO_SENDER,
             },
           

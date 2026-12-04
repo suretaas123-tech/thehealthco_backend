@@ -6,23 +6,19 @@ export default ({ env }) => {
   const connections = {
     postgres: {
       connection: {
-        connectionString: env("DATABASE_URL"),
-        host: env("DATABASE_HOST", "localhost"),
+        host: env("DATABASE_HOST", "DATABASE_URL"),
         port: env.int("DATABASE_PORT", 5432),
-        database: env("DATABASE_NAME", "strapi"),
+        database: env("DATABASE_NAME", "thehealthco"),
         user: env("DATABASE_USERNAME", "postgres"),
-        password: env("DATABASE_PASSWORD", "password"),
-        ssl: env.bool("DATABASE_SSL", false) && {
-          key: env("DATABASE_SSL_KEY", undefined),
-          cert: env("DATABASE_SSL_CERT", undefined),
-          ca: env("DATABASE_SSL_CA", undefined),
-          capath: env("DATABASE_SSL_CAPATH", undefined),
-          cipher: env("DATABASE_SSL_CIPHER", undefined),
-          rejectUnauthorized: env.bool(
-            "DATABASE_SSL_REJECT_UNAUTHORIZED",
-            true
-          ),
-        },
+        password: env("DATABASE_PASSWORD"),
+        ssl: env.bool("DATABASE_SSL", false)
+          ? {
+              rejectUnauthorized: env.bool(
+                "DATABASE_SSL_REJECT_UNAUTHORIZED",
+                true
+              ),
+            }
+          : false,
         schema: env("DATABASE_SCHEMA", "public"),
       },
       pool: {

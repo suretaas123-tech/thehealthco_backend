@@ -4,13 +4,49 @@ const axios = require('axios');
 
 let newsletterRunning = false;
 
+
+const BREVO_URL = 'https://api.brevo.com/v3/smtp/email';
+const SENDER_EMAIL = 'thehealthco@thehealthco.info';
+const SENDER_NAME = 'The Martech';
+const SUBJECT = "Today's Martech News";
+
+const sleep = (ms) =>
+  new Promise((resolve) => setTimeout(resolve, ms));
+
+const escapeHtml = (value = '') =>
+  String(value).replace(/[&<>"']/g, (char) => ({
+    '&': '&amp;',
+    '<': '&lt;',
+    '>': '&gt;',
+    '"': '&quot;',
+    "'": '&#39;',
+  })[char]);
+
+const isValidEmail = (email) =>
+  /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+
+const getImageUrl = (article) => {
+  const image = article.featuredImage?.url;
+
+  if (!image) {
+    return 'https://.info/logo.png';
+  }
+
+  if (/^https?:\/\//i.test(image)) {
+    return image;
+  }
+
+  return `https://api..info${
+    image.startsWith('/') ? '' : '/'
+  }${image}`;
+};
+
+
 module.exports = {
-  '*/5 * * * *': async ({ strapi }) => {
+  '30 13 * * *': async ({ strapi }) => {
 
     if (newsletterRunning) {
-      console.log(
-        '⚠️ Newsletter already running - skipping this cron.'
-      );
+      console.log('⚠️ Newsletter already running - skipping.');
       return;
     }
 
@@ -23,7 +59,17 @@ module.exports = {
       console.log('Cron started:', new Date());
 
       // ==========================================
-      // 1. GET ONLY PUBLISHED + UNSENT ARTICLES
+      // 1. CHECK BREVO API KEY
+      // ==========================================
+
+      const brevoApiKey = process.env.BREVO_API_KEY;
+
+      if (!brevoApiKey) {
+        throw new Error('BREVO_API_KEY is missing in environment variables.');
+      }
+
+      // ==========================================
+      // 2. GET PUBLISHED + UNSENT ARTICLES
       // ==========================================
 
       let articles = await strapi.db
@@ -31,7 +77,7 @@ module.exports = {
         .findMany({
           where: {
             publishedAt: {
-              $not: null,
+              $notNull: true,
             },
             newsletterSent: false,
           },
@@ -46,46 +92,23 @@ module.exports = {
           },
         });
 
-      console.log(
-        'UNSENT PUBLISHED ARTICLES:',
-        articles.length
-      );
+      console.log('UNSENT PUBLISHED ARTICLES:', articles.length);
 
-      // ==========================================
-      // STOP IF NOTHING TO SEND
-      // ==========================================
-
-      if (articles.length === 0) {
-
-        console.log(
-          '❌ NO UNSENT PUBLISHED ARTICLES - NO EMAIL'
-        );
-
+      if (!articles.length) {
+        console.log('❌ NO UNSENT PUBLISHED ARTICLES - NO EMAIL');
         return;
       }
 
       // ==========================================
-      // 2. START 1-MINUTE COLLECTION WINDOW
+      // 3. ONE-MINUTE COLLECTION WINDOW
       // ==========================================
 
-      console.log(
-        '⏳ Articles found.'
-      );
+      console.log('⏳ Waiting 1 minute to collect articles...');
 
-      console.log(
-        '⏳ Waiting 1 minute to collect any additional articles...'
-      );
-
-      await new Promise((resolve) => {
-        setTimeout(resolve, 60 * 1000);
-      });
-
-      console.log(
-        '✅ 1-minute collection window finished.'
-      );
+      await sleep(60 * 1000);
 
       // ==========================================
-      // 3. RE-FETCH ARTICLES AFTER 1 MINUTE
+      // 4. RE-FETCH ARTICLES
       // ==========================================
 
       articles = await strapi.db
@@ -93,7 +116,7 @@ module.exports = {
         .findMany({
           where: {
             publishedAt: {
-              $not: null,
+              $notNull: true,
             },
             newsletterSent: false,
           },
@@ -108,26 +131,18 @@ module.exports = {
           },
         });
 
-      console.log(
-        '📦 FINAL UNSENT ARTICLES:',
-        articles.length
-      );
+      console.log('FINAL UNSENT ARTICLES:', articles.length);
 
-      if (articles.length === 0) {
-
-        console.log(
-          '❌ NO UNSENT ARTICLES AFTER 1-MINUTE WAIT'
-        );
-
+      if (!articles.length) {
+        console.log('❌ NO UNSENT ARTICLES AFTER WAIT');
         return;
       }
 
       // ==========================================
-      // 4. LOG EXACT ARTICLES
+      // 5. LOG ARTICLES
       // ==========================================
 
       articles.forEach((article) => {
-
         console.log({
           id: article.id,
           documentId: article.documentId,
@@ -136,40 +151,44 @@ module.exports = {
           publishedAt: article.publishedAt,
           newsletterSent: article.newsletterSent,
         });
-
       });
 
       // ==========================================
-      // 5. GET SUBSCRIBERS
+      // 6. GET ONLY SUBSCRIBED USERS
       // ==========================================
 
-      const subscribers =
-        await strapi.entityService.findMany(
-          'api::newsletter-subscriber.newsletter-subscriber',
-          {}
-        );
+      const subscribers = await strapi.db
+        .query('api::newsletter-subscriber.newsletter-subscriber')
+        .findMany({
+          where: {
+            newsletter_status: 'subscribed',
+          },
+        });
 
-      console.log(
-        'SUBSCRIBERS:',
-        subscribers.length
-      );
+      // Remove duplicate email addresses
+      const uniqueSubscribers = [
+        ...new Map(
+          subscribers
+            .filter((subscriber) =>
+              isValidEmail(
+                String(subscriber.email || '').trim()
+              )
+            )
+            .map((subscriber) => [
+              String(subscriber.email).trim().toLowerCase(),
+              subscriber,
+            ])
+        ).values(),
+      ];
 
-      if (subscribers.length === 0) {
+      console.log('TOTAL SUBSCRIBERS:', subscribers.length);
+      console.log('VALID UNIQUE SUBSCRIBERS:', uniqueSubscribers.length);
 
-        console.log(
-          '❌ NO SUBSCRIBERS - NO EMAIL SENT'
-        );
-
+      if (!uniqueSubscribers.length) {
+        console.log('❌ NO VALID SUBSCRIBERS - NO EMAIL');
         return;
       }
 
-      // ==========================================
-      // 6. GET ORIGINAL WEBSITE IMAGE
-      // ==========================================
-
-      const imageUrl = await getOriginalImageUrl(article);
-
-     
       // ==========================================
       // 7. CREATE ARTICLE CARDS
       // ==========================================
@@ -178,20 +197,18 @@ module.exports = {
 
       for (const article of articles) {
 
-        const imageUrl = article.featuredImage?.url
-  ? article.featuredImage.url.startsWith("http")
-    ? article.featuredImage.url
-    : `https://api.themartech.info${article.featuredImage.url}`
-      : "https://themartech.info/logo.png";
+        const imageUrl = escapeHtml(getImageUrl(article));
 
-console.log("EMAIL IMAGE:", imageUrl);
+        const category = escapeHtml(
+          article.category?.name || 'Martech News'
+        );
 
-        const category =
-          article.category?.name ||
-          'Martech News';
+        const title = escapeHtml(
+          article.title || 'Latest Martech News'
+        );
 
         const articleUrl =
-          `https://themartech.info/${article.slug}`;
+          `https://thehealthco.info/${encodeURIComponent(article.slug || '')}`;
 
         articleListParts.push(`
 
@@ -218,7 +235,7 @@ console.log("EMAIL IMAGE:", imageUrl);
 <img
   src="${imageUrl}"
   width="180"
-  alt="${article.title || 'The Martech'}"
+  alt="${title}"
   style="
     display:block;
     width:180px;
@@ -260,10 +277,8 @@ ${category}
     line-height:25px;
   "
 >
-${article.title || 'Latest Martech News'}
+${title}
 </h2>
-
-
 
 <table
   cellpadding="0"
@@ -279,7 +294,7 @@ ${article.title || 'Latest Martech News'}
 >
 
 <a
-  href="${articleUrl}"
+  href="${escapeHtml(articleUrl)}"
   style="
     color:#ffffff;
     font-family:Arial,sans-serif;
@@ -307,11 +322,10 @@ Read More
         `);
       }
 
-      const articleList =
-        articleListParts.join('');
+      const articleList = articleListParts.join('');
 
       // ==========================================
-      // 8. CREATE ONE EMAIL
+      // 8. CREATE ORIGINAL EMAIL TEMPLATE
       // ==========================================
 
       const html = `
@@ -440,111 +454,88 @@ ${articleList}
 
 `;
 
-      console.log(
-        '======================================'
-      );
-
-      console.log(
-        '📧 TOTAL ARTICLES IN ONE EMAIL:',
-        articles.length
-      );
-
-      console.log(
-        '📧 HTML LENGTH:',
-        html.length
-      );
+      console.log('TOTAL ARTICLES IN ONE EMAIL:', articles.length);
+      console.log('HTML LENGTH:', html.length);
 
       // ==========================================
       // 9. SEND ONE EMAIL PER SUBSCRIBER
       // ==========================================
 
-      let allEmailsSent = true;
+let allEmailsSent = true;
+let successfulEmails = 0;
+let failedEmails = 0;
 
-      for (const subscriber of subscribers) {
+for (const subscriber of uniqueSubscribers) {
 
-        try {
+  const email = String(subscriber.email)
+    .trim()
+    .toLowerCase();
 
-          console.log(
-            '📧 Sending newsletter to:',
-            subscriber.email
-          );
+  try {
 
-          const response =
-            await axios.post(
-              'https://api.brevo.com/v3/smtp/email',
-              {
-                sender: {
-                  name: 'The Martech',
-                  email:
-                    'themartech@themartech.info',
-                },
+    console.log('📧 Sending newsletter to:', email);
 
-                to: [
-                  {
-                    email:
-                      subscriber.email,
-                  },
-                ],
-
-                subject:
-                  "Today's Martech News",
-
-                htmlContent:
-                  html,
-              },
-              {
-                headers: {
-                  accept:
-                    'application/json',
-
-                  'content-type':
-                    'application/json',
-
-                  'api-key':
-                    process.env.BREVO_API_KEY,
-                },
-              }
-            );
-
-          console.log(
-            '✅ EMAIL SENT:',
-            subscriber.email
-          );
-
-          console.log(
-            'Brevo Response:',
-            response.data
-          );
-
-        } catch (error) {
-
-          allEmailsSent = false;
-
-          console.error(
-            '❌ EMAIL FAILED:',
-            subscriber.email
-          );
-
-          console.error(
-            error.response?.data ||
-            error.message
-          );
-        }
+    const response = await axios.post(
+      BREVO_URL,
+      {
+        sender: {
+          name: SENDER_NAME,
+          email: SENDER_EMAIL,
+        },
+        to: [{ email }],
+        subject: SUBJECT,
+        htmlContent: html,
+      },
+      {
+        headers: {
+          accept: 'application/json',
+          'content-type': 'application/json',
+          'api-key': brevoApiKey,
+        },
+        timeout: 30000,
       }
+    );
 
-      // ==========================================
-      // 10. ONLY MARK TRUE AFTER ALL EMAILS SENT
-      // ==========================================
+    if (response.status !== 201 || !response.data?.messageId) {
+      throw new Error(
+        `Unexpected Brevo response: ${JSON.stringify(response.data)}`
+      );
+    }
 
-      if (allEmailsSent) {
+    successfulEmails++;
 
-        console.log(
-          '======================================'
-        );
+    console.log('✅ BREVO ACCEPTED:', email);
+    console.log('MESSAGE ID:', response.data.messageId);
 
-        console.log(
-          '✅ ALL EMAILS SENT SUCCESSFULLY'
-        );
+  } catch (error) {
+
+    allEmailsSent = false;
+    failedEmails++;
+
+    console.error('❌ EMAIL FAILED:', email);
+    console.error('BREVO STATUS:', error.response?.status);
+
+    console.error(
+      'BREVO ERROR:',
+      JSON.stringify(
+        error.response?.data || error.message,
+        null,
+        2
+      )
+    );
+
+  }
+
+  await sleep(500);
+
+} // IMPORTANT: closes subscriber loop
+
+console.log('SUCCESSFUL EMAILS:', successfulEmails);
+console.log('FAILED EMAILS:', failedEmails);
+
+      if (allEmailsSent && successfulEmails === uniqueSubscribers.length) {
+
+        console.log('✅ ALL BREVO REQUESTS ACCEPTED');
 
         for (const article of articles) {
 
@@ -554,47 +545,34 @@ ${articleList}
             {
               data: {
                 newsletterSent: true,
-                newsletterSentAt:
-                  new Date(),
+                newsletterSentAt: new Date(),
               },
             }
           );
 
           console.log(
-            '✅ MARKED TRUE:',
+            '✅ MARKED NEWSLETTER SENT:',
             article.id,
             article.title
           );
+
         }
 
-        console.log(
-          '======================================'
-        );
-
-        console.log(
-          '✅ ALL ARTICLES MARKED newsletterSent=true'
-        );
+        console.log('✅ ALL ARTICLES MARKED TRUE');
 
       } else {
 
-        console.log(
-          '======================================'
-        );
-
-        console.log(
-          '❌ SOME EMAILS FAILED'
-        );
-
-        console.log(
-          '❌ ARTICLES REMAIN newsletterSent=false'
-        );
+        console.log('❌ SOME EMAILS FAILED');
+        console.log('❌ ARTICLES REMAIN NEWSLETTER SENT = FALSE');
+        console.log('❌ FAILED RECIPIENTS WILL NEED RETRY');
 
       }
 
     } catch (error) {
 
+      console.error('❌ NEWSLETTER ERROR:');
+
       console.error(
-        '❌ NEWSLETTER ERROR:',
         error.response?.data ||
         error.message ||
         error
@@ -604,13 +582,9 @@ ${articleList}
 
       newsletterRunning = false;
 
-      console.log(
-        'Newsletter cron finished.'
-      );
+      console.log('Newsletter cron finished.');
+      console.log('======================================');
 
-      console.log(
-        '======================================'
-      );
     }
   },
 };
