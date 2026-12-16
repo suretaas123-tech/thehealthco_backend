@@ -7,8 +7,8 @@ let newsletterRunning = false;
 
 const BREVO_URL = 'https://api.brevo.com/v3/smtp/email';
 const SENDER_EMAIL = 'thehealthco@thehealthco.info';
-const SENDER_NAME = 'The Martech';
-const SUBJECT = "Today's Martech News";
+const SENDER_NAME = 'The Healthco';
+const SUBJECT = "Today's Healthco News";
 
 const sleep = (ms) =>
   new Promise((resolve) => setTimeout(resolve, ms));
@@ -200,11 +200,11 @@ module.exports = {
         const imageUrl = escapeHtml(getImageUrl(article));
 
         const category = escapeHtml(
-          article.category?.name || 'Martech News'
+          article.category?.name || 'Healthco News'
         );
 
         const title = escapeHtml(
-          article.title || 'Latest Martech News'
+          article.title || 'Latest Healthco News'
         );
 
         const articleUrl =
@@ -346,7 +346,7 @@ Read More
   content="width=device-width, initial-scale=1.0"
 >
 
-<title>Today's Martech News</title>
+<title>Today's Healthco News</title>
 
 </head>
 
@@ -406,7 +406,7 @@ Read More
     line-height:48px;
   "
 >
-Today's Martech News
+Today's Healthco News
 </h1>
 
 <p
@@ -418,7 +418,7 @@ Today's Martech News
     line-height:26px;
   "
 >
-All the latest articles from Martech, in one place.
+All the latest articles from Healthco, in one place.
 </p>
 
 </td>
